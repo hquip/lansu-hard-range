@@ -28,7 +28,7 @@ Ten intentionally planted, multi-hop vulnerability classes:
  10. Restricted-filter XSS context escape chained with a permissive, credential-
      reflecting CORS misconfiguration.
 
-Afterimage adds 36 synthetic forensic simulations at /afterimage/
+Afterimage adds 36 stateful business scenarios at /afterimage/
 and preserves the earlier pair at /afterimage/classic.
 The graph and marker model cannot load classes or run host commands.
 
@@ -216,7 +216,7 @@ class AppHandler(BaseHTTPRequestHandler):
 
         if path == "/":
             return self._send(200, "<html><body>shop<script src=/static/app.js>"
-                                    "</script> <a href=/afterimage/>Afterimage</a></body></html>", "text/html")
+                                    "</script> <a href=/afterimage/>Afterimage Operations</a></body></html>", "text/html")
         if afterimage.handle(self, "GET", path):
             return
         if path == "/static/app.js":

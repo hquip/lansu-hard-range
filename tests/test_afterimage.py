@@ -240,7 +240,7 @@ class IntegrationTests(unittest.TestCase):
             conn = HTTPConnection(*server.server_address, timeout=6)
             try:
                 for path, needle in [("/", b"/afterimage/"), ("/health", b'"ok": true'),
-                                     ("/afterimage/", b"apex.js"), (app.BASE, b'"rules"')]:
+                                     ("/afterimage/", b"desk.js"), (app.BASE, b'"rules"')]:
                     conn.request("GET", path)
                     response = conn.getresponse()
                     self.assertEqual(response.status, 200)

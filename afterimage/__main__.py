@@ -1,4 +1,4 @@
-"""Run the synthetic case library on loopback, including the original two puzzles."""
+"""Serve the simulated operations desk and the two legacy puzzles on loopback."""
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit

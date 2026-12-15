@@ -7,14 +7,14 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import engine, extreme
+from . import business, engine
 
 ROOT = Path(__file__).parent
 BASE = "/api/afterimage"
-ASSETS = {"/afterimage/": ("apex.html", "text/html"),
+ASSETS = {"/afterimage/": ("desk.html", "text/html"),
           "/afterimage/classic": ("index.html", "text/html"),
-          "/afterimage/apex.js": ("apex.js", "text/javascript"),
-          "/afterimage/apex.css": ("apex.css", "text/css"),
+          "/afterimage/desk.js": ("desk.js", "text/javascript"),
+          "/afterimage/desk.css": ("desk.css", "text/css"),
           "/afterimage/mark.svg": ("mark.svg", "image/svg+xml"),
           "/afterimage/ui.js": ("ui.js", "text/javascript"),
           "/afterimage/ui.css": ("ui.css", "text/css")}
@@ -37,7 +37,7 @@ SCHEMA = {
     "verify": {"case": "string", "order": "18 lane letters, six each of X Y Z",
                "source": "IN card ID", "run": "RUN card ID", "slot": "object ID"},
 }
-SCHEMA.update(extreme.SCHEMA)
+SCHEMA.update(business.SCHEMA)
 MAX_BODY = 4096
 MAX_CASES = 128
 INSTANCE = secrets.token_hex(8)
@@ -65,7 +65,7 @@ class Case:
         return state
 
     def grade(self, action, data):
-        if action in extreme.SCHEMA:
+        if action in business.SCHEMA or action in business.ROUTES:
             return 409, {"error": "案卷类型不匹配。"}
         if action == "restore":
             if (data["links"] != self.archive.repair()
@@ -87,13 +87,13 @@ class Case:
 def dispatch(action, data):
     if type(data) is not dict or data.keys() != SCHEMA[action].keys():
         return 400, {"error": "字段与接口约定不符。"}
-    if action == "open" and (type(data["topic"]) is not int or data["topic"] not in extreme.TOPICS):
+    if action == "open" and (type(data["topic"]) is not int or data["topic"] not in business.ORDERS):
         return 400, {"error": "类别编号必须为 1 到 36 的整数。"}
     if action in ("new", "open"):
         if not BUILD.acquire(blocking=False):
             return 503, {"error": "正在生成其他案卷，请稍后重试。"}
         try:
-            case = (extreme.create(data["topic"]) if action == "open"
+            case = (business.WorkOrder(data["topic"]) if action == "open"
                     else Case(secrets.token_hex(16), *engine.create()))
         except RuntimeError:
             return 503, {"error": "本次出题超出预算，请重新开卷。"}
@@ -109,7 +109,7 @@ def dispatch(action, data):
     with LOCK:
         case = CASES.get(data["case"])
         if not case:
-            return 404, {"error": "案卷已过期，请重新开卷。"}
+            return 404, {"error": "记录已失效，请重新打开工单。"}
         CASES.move_to_end(case.key)
         return case.grade(action, data)
 
@@ -146,9 +146,11 @@ def handle(handler, method, path):
         if path == "/afterimage":
             return send(302, b"", "text/plain", Location="/afterimage/")
         if path == BASE:
-            return send(200, {"rules": RULES, "apex": extreme.RULES, "instance": INSTANCE,
-                              "topics": [t.card for t in extreme.TOPICS.values()],
-                              "post": {BASE + "/" + k: v for k, v in SCHEMA.items()}})
+            return send(200, {"rules": RULES, "instance": INSTANCE,
+                              "topics": [business.ORDERS[n][0] for n in sorted(business.ORDERS)],
+                              "operation": business.FORM,
+                              "post": {BASE + "/" + k: v for k, v in SCHEMA.items()
+                                       if k not in business.ROUTES}})
         return False
     if not path.startswith(BASE + "/"):
         return False

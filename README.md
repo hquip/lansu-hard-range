@@ -1,11 +1,12 @@
 # lansu-hard-range
 
-### Afterimage · 折返站
+### Afterimage · 澜序商贸运营中心
 
-The default Afterimage desk contains 36 extreme forensic simulations. Each case
-requires a four-lane reconstruction, a topic-specific audit and two alternate
-replays with a unique minimum set of corrections. The original ten classes keep
-their existing routes and behavior.
+The default desk contains 36 business scenarios. Staff handle returns, fulfilment,
+payment approvals, account handovers and storefront updates on simulated records.
+Each operation changes the order's documents and audit trail. Closing a ticket
+checks its final business state. The original ten classes keep their existing routes
+and behavior. This release replaces the earlier 36 logic puzzles and their grading API.
 
 **Docker Compose** · Run `docker compose up -d --build` in this directory
 and open [the case desk](http://127.0.0.1:7799/afterimage/). The existing

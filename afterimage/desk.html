@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>澜序商贸 · 运营中心</title>
+<link rel="icon" href="/afterimage/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/afterimage/desk.css">
+<script src="/afterimage/desk.js" defer></script>
+</head>
+<body>
+<aside id="sidebar">
+  <a class="brand" href="#" data-home><svg width="38" height="38" viewBox="0 0 38 38" fill="none" aria-hidden="true">
+    <path d="M2 10 19 2l17 8-17 8Z" fill="#73E7CC"/>
+    <path d="M2 17l6-3 11 5 11-5 6 3-17 9Z" fill="#39C7B8"/>
+    <path d="M2 25l6-3 11 6 11-6 6 3-17 10Z" fill="#208E87"/></svg>
+    <span>澜序商贸<small>LANSU COMMERCE</small></span></a>
+  <div class="section">运营工作台</div>
+  <nav id="modules"></nav>
+  <div class="sidefoot">
+    <button id="guide">办理说明</button>
+    <a href="/api/afterimage" target="_blank" rel="noopener">接口目录 ↗</a>
+    <div class="env"><i></i> 本地演练环境</div>
+  </div>
+</aside>
+<div class="page">
+<header><button id="menu" aria-label="打开导航">☰</button><a id="home" href="#">运营中心</a>
+  <span class="slash">/</span><span id="crumb">工单管理</span>
+  <div class="staff"><span class="live">模拟业务</span><span class="avatar">林</span> 林岑 <span class="muted">· 运营专员</span></div>
+</header>
+<main>
+  <div id="alert" role="alert" hidden></div>
+  <section id="inbox" hidden>
+    <div class="row title"><div><h1 id="area"></h1><p>查看客户委托，处理关联单据并提交业务复核。</p></div><div class="count" id="progress"></div></div>
+    <div id="metrics"></div>
+    <section class="surface">
+      <div class="row toolbar"><h2>业务工单</h2><div class="tools">
+        <input id="search" type="search" autocomplete="off" aria-label="搜索工单" placeholder="搜索单号、客户、业务关键词">
+        <select aria-label="工单状态" id="filter"><option>全部状态</option><option>待办理</option><option>处理中</option><option>已结案</option></select>
+      </div></div>
+      <div id="orders"></div>
+      <div class="row pager"><span id="summary"></span><div id="pages"></div></div>
+    </section>
+  </section>
+  <section id="order" hidden></section>
+  <div id="loading">正在读取工单…</div>
+</main>
+</div>
+<dialog id="help"><form method="dialog">
+  <div class="row"><h2>办理说明</h2><button>关闭</button></div>
+  <p>每张工单都有一套独立的模拟业务数据。核对客户委托和关联单据，在办理区选择经办岗位，再填写该岗位的业务表单。</p>
+  <p>提交后，单据和操作流水会立即更新。提交复核时只检查最终业务状态。办理失败不会写入数据，已通过复核的工单将锁定并显示结案凭证。</p>
+  <p>同一标签页切换工单、刷新时保留已提交的进度。服务重启或旧工单被淘汰后需重新办理。所有操作仅作用于本地模拟数据，不会产生真实付款、发货或外部调用。</p>
+</form></dialog>
+<dialog id="confirm"><form method="dialog">
+  <h2>重新办理本单？</h2><p>将换一套初始业务数据，此标签页不再保留这张工单原来的处理记录。其他工单不受影响。</p>
+  <div class="right"><button value="no">取消</button><button value="yes" class="primary">重新办理</button></div>
+</form></dialog>
+</body></html>
