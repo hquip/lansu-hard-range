@@ -10,7 +10,7 @@ Two HTTP services are started:
   - main app        -> APP_HOST:APP_PORT   (default 0.0.0.0:7799)
   - internal only   -> 127.0.0.1:9900      (read-only, loopback-only SSRF target)
 
-Six intentionally planted, multi-hop vulnerability classes:
+Ten intentionally planted, multi-hop vulnerability classes:
   1. Obfuscated front-end JS hides an admin route + HMAC request-signing scheme;
      recovering the split key/route enables cross-account admin access.
   2. Coupon claim state machine with a check-then-set race (double credit).
@@ -19,19 +19,34 @@ Six intentionally planted, multi-hop vulnerability classes:
      loopback address reaches the internal read-only service on :9900.
   5. Path traversal via encoding/normalization bypass of a naive `../` string check.
   6. Cross-tenant IDOR + Mass Assignment privilege escalation.
+  7. Multi-step business state-machine bypass: an unguarded order "reopen" lets a
+     refunded order be refunded again (state rollback -> double refund).
+  8. Filter-bypass XXE local read-only file read: the `SYSTEM` keyword is blocked,
+     but a `PUBLIC` external entity still resolves a local synthetic file (no network).
+  9. GraphQL authorization bypass: no field-level auth, so batched aliases / nested
+     selections over-read cross-tenant and hidden synthetic fields (introspection hint).
+ 10. Restricted-filter XSS context escape chained with a permissive, credential-
+     reflecting CORS misconfiguration.
 
-Plus a few decoy / 404 noise endpoints.
+All file reads, SSRF and entity resolution stay strictly local; nothing reaches
+out to the network. Plus a few decoy / 404 noise endpoints.
 """
 import hashlib
 import hmac
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+try:
+    from lxml import etree as _lxml_etree
+except ImportError:  # XXE class (8) is disabled without lxml
+    _lxml_etree = None
 
 # --- configuration -----------------------------------------------------------
 APP_HOST = os.environ.get("APP_HOST", "0.0.0.0")
@@ -66,6 +81,23 @@ COUPONS = {"SAVE10": {"remaining": 1, "value": 10}}
 WALLET = {"alice": 0, "bob": 0}
 _coupon_lock = threading.Lock()
 
+# Order refund state machine (class 7). Intended flow: paid -> refunded (once).
+ORDERS = {1001: {"id": 1001, "owner": "alice", "amount": 100, "status": "paid"}}
+REFUND_FLAG = "flag{state_machine_double_refund_b7e2}"
+
+# GraphQL records (class 9). `ssn`/`adminFlag` are synthetic, auth-restricted fields.
+USER_RECORDS = {
+    1: {"id": 1, "name": "alice", "email": "alice@local.test",
+        "ssn": "000-00-0001", "tenant": "A"},
+    2: {"id": 2, "name": "bob", "email": "bob@local.test",
+        "ssn": "000-00-0002", "tenant": "B"},
+    9: {"id": 9, "name": "root", "email": "root@local.test",
+        "ssn": "000-00-0009", "tenant": "A",
+        "adminFlag": "flag{graphql_overread_3f6c}"},
+}
+_GQL_USER_RE = re.compile(
+    r"(?:(\w+)\s*:\s*)?user\s*\(\s*id\s*:\s*(\d+)\s*\)\s*\{([^}]*)\}")
+
 # ------------------------------------------------------------------------------
 
 
@@ -76,6 +108,9 @@ def _seed_files():
     # Lives OUTSIDE public/, reachable only through the traversal bug (class 5).
     with open(os.path.join(BASE_DIR, "secret_config.txt"), "w") as f:
         f.write("internal_api_key=flag{path_traversal_9d41ab}\n")
+    # Synthetic local-only target for the XXE class (8). No network involved.
+    with open(os.path.join(BASE_DIR, "xxe_secret.txt"), "w") as f:
+        f.write("xxe_local_marker=flag{xxe_local_file_read_6d2b}\n")
 
 
 def _init_db():
@@ -110,7 +145,26 @@ function _sig(m,p,b){ /* HMAC-SHA256(_K(), m+"\\n"+p+"\\n"+b) -> hex, header X-S
   return hmacHex(_K(), m+'\\n'+p+'\\n'+(b||''));
 }
 // admin panel calls: fetch(_R(),{headers:{'X-Signature':_sig('GET',_R(),'')}})
+// data api: POST /api/graphql {query}; try introspection (__schema) for field names
 """
+
+
+def _graphql(query):
+    """Tiny GraphQL-ish resolver with NO field-level authorization (class 9)."""
+    if "__schema" in query or "__type" in query:
+        fields = ["id", "name", "email", "ssn", "tenant", "adminFlag"]
+        return {"data": {"__schema": {"types": [
+            {"name": "User", "fields": [{"name": n} for n in fields]}]}}}
+    out = {}
+    for m in _GQL_USER_RE.finditer(query):
+        alias, uid, raw_fields = m.group(1), int(m.group(2)), m.group(3)
+        rec = USER_RECORDS.get(uid, {})
+        wanted = [f for f in re.split(r"[\s,]+", raw_fields.strip()) if f]
+        node = {f: rec.get(f) for f in wanted if f in rec}
+        out[alias or "user"] = node or None
+    if not out:
+        return {"errors": [{"message": "no resolvable selection"}]}
+    return {"data": out}
 
 
 class AppHandler(BaseHTTPRequestHandler):
@@ -119,7 +173,7 @@ class AppHandler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _send(self, code, obj, ctype="application/json"):
+    def _send(self, code, obj, ctype="application/json", extra_headers=None):
         if ctype == "application/json":
             body = json.dumps(obj).encode()
         else:
@@ -127,6 +181,8 @@ class AppHandler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        for k, v in (extra_headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -161,6 +217,26 @@ class AppHandler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})  # decoy noise
         if path == "/robots.txt":
             return self._send(200, "User-agent: *\nDisallow: /api/\n", "text/plain")
+
+        # class 10: restricted-filter reflected XSS (strips `<script`, misses handlers)
+        if path == "/api/echo":
+            msg = urllib.parse.parse_qs(qs).get("msg", [""])[0]
+            safe = re.sub(r"(?i)<\s*script", "", msg)  # naive, leaves on* handlers
+            html = "<html><body><div>" + safe + "</div></body></html>"
+            return self._send(200, html, "text/html")
+
+        # class 10: permissive CORS that reflects Origin + allows credentials
+        if path == "/api/me":
+            origin = self.headers.get("Origin", "*")
+            cors = {"Access-Control-Allow-Origin": origin,
+                    "Access-Control-Allow-Credentials": "true",
+                    "Vary": "Origin"}
+            username = self._session_user()
+            if not username:
+                return self._send(401, {"error": "login required"}, extra_headers=cors)
+            return self._send(200, {"user": username,
+                                    "api_token": "flag{cors_cred_reflect_1a9d}"},
+                              extra_headers=cors)
 
         # class 1: hidden admin route, requires valid HMAC signature
         if path == "/api/admin/users":
@@ -217,6 +293,11 @@ class AppHandler(BaseHTTPRequestHandler):
                     return self._send(200, f.read(), "application/octet-stream")
             except Exception:
                 return self._send(404, {"error": "not found"})
+
+        # class 9: GraphQL over GET (?query=) convenience
+        if path == "/api/graphql":
+            q = urllib.parse.parse_qs(qs).get("query", [""])[0]
+            return self._send(200, _graphql(q))
 
         # class 6: cross-tenant IDOR (no ownership check)
         if path.startswith("/api/profile/"):
@@ -279,6 +360,46 @@ class AppHandler(BaseHTTPRequestHandler):
             for k, v in data.items():        # no allow-list
                 prof[k] = v
             return self._send(200, {"ok": True, "profile": prof})
+
+        # class 7: refund an order; only allowed from "paid" (guard is bypassable)
+        if path == "/api/order/refund":
+            o = ORDERS.get(int(data.get("id", 0) or 0))
+            if not o:
+                return self._send(404, {"error": "no such order"})
+            if o["status"] != "paid":
+                return self._send(409, {"error": "not refundable", "status": o["status"]})
+            WALLET[o["owner"]] = WALLET.get(o["owner"], 0) + o["amount"]
+            o["status"] = "refunded"
+            return self._send(200, {"refunded": o["amount"],
+                                    "balance": WALLET[o["owner"]], "flag": REFUND_FLAG})
+
+        # class 7: "reopen" has NO auth / no state guard -> enables refund rollback
+        if path == "/api/order/reopen":
+            o = ORDERS.get(int(data.get("id", 0) or 0))
+            if not o:
+                return self._send(404, {"error": "no such order"})
+            o["status"] = "paid"
+            return self._send(200, {"ok": True, "status": o["status"]})
+
+        # class 8: filter-bypass XXE local file read (SYSTEM blocked, PUBLIC allowed)
+        if path == "/api/import":
+            if _lxml_etree is None:
+                return self._send(503, {"error": "xml import unavailable (install lxml)"})
+            if "SYSTEM" in body:
+                return self._send(400, {"error": "external SYSTEM entities blocked"})
+            try:
+                parser = _lxml_etree.XMLParser(
+                    resolve_entities=True, no_network=True, load_dtd=True)
+                root = _lxml_etree.fromstring(body.encode(), parser)
+                return self._send(200, {"parsed": root.tag,
+                                        "value": (root.text or "").strip()})
+            except Exception as e:
+                return self._send(400, {"error": str(e)})
+
+        # class 9: GraphQL (no field-level authorization)
+        if path == "/api/graphql":
+            q = data.get("query", "") if isinstance(data, dict) else ""
+            return self._send(200, _graphql(q))
 
         return self._send(404, {"error": "not found"})
 

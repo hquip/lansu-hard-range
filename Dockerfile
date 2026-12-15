@@ -1,6 +1,8 @@
 FROM python:3.12-slim
 
 WORKDIR /app
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 COPY range.py /app/range.py
 
 # main app on 7799, internal read-only service on loopback 9900
