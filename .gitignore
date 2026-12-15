@@ -1,0 +1,12 @@
+# runtime-seeded test fixtures (regenerated on startup)
+range_files/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# editor / os
+.DS_Store
+*.swp

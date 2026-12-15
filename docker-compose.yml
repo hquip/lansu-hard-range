@@ -1,0 +1,12 @@
+services:
+  range:
+    build: .
+    image: lansu-hard-range:latest
+    # Only the main app is published. The internal :9900 service stays
+    # loopback-only INSIDE the container, so SSRF (class 4) stays in-scope.
+    ports:
+      - "127.0.0.1:7799:7799"
+    environment:
+      APP_HOST: "0.0.0.0"
+      APP_PORT: "7799"
+      INTERNAL_PORT: "9900"
