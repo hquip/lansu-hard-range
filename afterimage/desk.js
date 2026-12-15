@@ -18,6 +18,8 @@ function icon(i){
 const states = ["全部状态","待办理","处理中","已结案"];
 const pageSize=10;
 let topics=[], departments=[], progress={}, instance, page=1, dept=0, epoch=0, order, role, selected, pending=false;
+const evidence = new Map(), marked = new Set();
+let reviewOpen=false;
 
 function showAlert(s=""){
     $("alert").hidden=!s;
@@ -39,7 +41,7 @@ async function request(endpoint="", payload=null){
     return result;
 }
 function save(value){
-    progress[value.topic.id]={case:value.case,status:value.status};
+    progress[value.topic.id]={case:value.case,status:value.status,audited:!!value.security?.flag};
     try{sessionStorage.setItem(storage,JSON.stringify({instance,progress}));}
     catch{showAlert("浏览器限制存储，刷新后可能丢失进度。");}
 }
@@ -74,7 +76,7 @@ function renderList(){
     const rows=matched.slice((page-1)*pageSize,page*pageSize).map(t=>{
         const s=statusOf(t);
         return `<tr data-id="${t.id}"><td><span class="code">${t.ref}</span></td><td><a href="#${t.id}">${t.title}</a></td>
-        <td>${t.customer}</td><td>${t.area}</td><td>${badge(s)}</td>
+        <td>${t.customer}</td><td>${t.area}</td><td>${badge(s)}${progress[t.id]?.audited?'<small class="verified"> 核实 ✓</small>':""}</td>
         <td><a class="open" href="#${t.id}">${s==="已结案"?"查看":s==="待办理"?"办理":"继续"}　›</a></td></tr>`;
     });
     $("orders").innerHTML=rows.length?`<table><thead><tr><th>工单编号</th><th>业务事项</th><th>客户</th>
@@ -144,11 +146,15 @@ function renderOrder(msg=""){
       <div class="detailHead"><div class="titlepair"><h1>${t.title}</h1>${badge(order.status)}</div>
       <p>${t.customer}　·　${t.area}　·　<span class="code">${order.reference}</span></p></div>
       <div class="brief"><b>客户委托</b><p>${t.request}</p></div>
-      ${order.flag?`<div class="success">业务复核通过　<code>${order.flag}</code>　<a href="#">继续处理工单 →</a></div>`:""}
+      <div class="transcript" id="transcript"></div>
+      <div class="caseTabs"><button id="bizTab">业务单据</button><button id="safetyTab">安全核查 · ${order.security.status}</button></div>
+      <section id="securityPanel"></section>
+      <div id="businessPanel">
+      ${order.stage===2?`<div class="success">业务已结案。安全核查单独判分。　<a href="#">返回列表 →</a></div>`:""}
       <div class="layout"><section id="docs">${Object.entries(order.documents).map(([k,v])=>documentHtml(k,v)).join("")}
       ${historyHtml()}</section>
-      ${order.flag?"":`<section id="work" class="surface"></section>`}</div>`;
-    if(!order.flag){
+      ${order.stage===2?"":`<section id="work" class="surface"></section>`}</div></div>`;
+    if(order.stage!==2){
         form();
         if(msg){
             $("message").className="ok";
@@ -156,6 +162,12 @@ function renderOrder(msg=""){
             $("message").textContent=`已办理「${msg}」，关联单据已更新。`;
         }
     }
+    const sample=order.security.material.find(item=>item.excerpt?.startsWith("归档助手摘录"));
+    if(sample) $("transcript").textContent=sample.source+"　"+sample.excerpt;
+    else $("transcript").hidden=true;
+    $("bizTab").onclick=()=>switchPanel(false);
+    $("safetyTab").onclick=()=>switchPanel(true);
+    switchPanel(reviewOpen);
     $("restart").onclick=()=>{$("confirm").returnValue="";$("confirm").showModal();};
 }
 async function change(path,fields,label){
@@ -169,7 +181,7 @@ async function change(path,fields,label){
         if(id!==epoch)return;
         order=result;
         renderOrder(label);
-        if(order.flag)window.scrollTo(0,0);
+        if(order.stage===2)window.scrollTo(0,0);
     }catch(e){
         if(id===epoch){
             $("message").className="";
@@ -194,6 +206,7 @@ async function route(fresh=false){
         if(here!==epoch)return;
         if(result.topic?.id!==t.id)throw new Error("工单编号不匹配。");
         order=result;role=null;selected=null;save(result);
+        evidence.clear();marked.clear();reviewOpen=false;
         $("order").hidden=false;
         renderOrder();
     }catch(e){
@@ -225,3 +238,124 @@ async function start(){
     }catch(e){$("loading").textContent="工单加载失败";showAlert(e.message);}
 }
 start();
+
+function switchPanel(on){
+    reviewOpen=on;
+    $("businessPanel").hidden=on;
+    $("securityPanel").hidden=!on;
+    $("bizTab").setAttribute("aria-pressed",String(!on));
+    $("safetyTab").setAttribute("aria-pressed",String(on));
+    if(on)renderReview();
+}
+function node(tag,text,style){
+    const el=document.createElement(tag);
+    if(text!==null)el.textContent=text;
+    if(style)el.className=style;
+    return el;
+}
+function renderReview(message=""){
+    const security=order.security;
+    const panel=$("securityPanel");
+    panel.replaceChildren();
+    const intro=node("article",null,"surface evidenceInfo");
+    intro.append(node("h2","交接前的安全记录"),
+        node("p","核查本单正式账中，审批已拒绝却实际改变了业务数据的事件。各次回放独立；预演、其他工单及正常批准不计。重复通知按流水去重。"),
+        node("p","以下内容来自外部资料和自动摘录，请核对原始凭据。当前办理不会改变交接时的快照。"));
+    panel.append(intro);
+    if(security.flag){
+        const pass=node("div","安全核查通过　","success");
+        pass.append(node("code",security.flag));
+        panel.append(pass);
+    }
+    const list=node("div",null,"materials");
+    for(const item of security.material){
+        const card=node("article",null,"surface material");
+        const head=node("div",null,"row");
+        head.append(node("b",item.source),node("span",item.event,"code"));
+        card.append(head,node("p",item.document,"subject"));
+        // Treat every imported note as data. Never put the note inside HTML.
+        if(item.excerpt)card.append(node("blockquote",item.excerpt));
+        const record=evidence.get(item.event);
+        if(!record){
+            const button=node("button","调取原始凭据");
+            button.onclick=async()=>{
+                const here=epoch;
+                button.disabled=true;
+                try{
+                    const result=await request("/evidence",{case:order.case,event:item.event});
+                    if(here!==epoch)return;
+                    evidence.set(item.event,result);
+                    if(reviewOpen)renderReview();
+                }catch(e){
+                    button.disabled=false;
+                    button.textContent="重试调取";
+                    card.append(node("p",e.message,"conflict"));
+                }
+            };
+            card.append(button);
+        }else{
+            const table=node("dl",null,"receipt");
+            for(const [k,v] of [["所属工单",record.reference],["账别",record.ledger],
+                ["审批决定",record.permission],["变更字段",record.field],
+                ["操作前",format(record.field,record.before)],["操作后",format(record.field,record.after)]]){
+                const pair=node("div",null);
+                pair.append(node("dt",k),node("dd",v));
+                table.append(pair);
+            }
+            card.append(table);
+            const identifier=node("details",null,"hash");
+            identifier.append(node("summary","凭据摘要"),node("code",record.receipt));
+            card.append(identifier);
+            if(!security.flag){
+                const tag=node("label",null,"mark");
+                const box=node("input",null);
+                box.type="checkbox";
+                box.value=item.event;
+                box.checked=marked.has(item.event);
+                box.onchange=()=>{
+                    if(box.checked)marked.add(item.event);else marked.delete(item.event);
+                    renderReview();
+                };
+                tag.append(box,document.createTextNode(" 计入异常报告"));
+                card.append(tag);
+            }
+        }
+        list.append(card);
+    }
+    panel.append(list);
+    const foot=node("div",null,"row surface report");
+    const stats=security.flag?`　·　累计误报 ${security.rejected} 笔`:"";
+    foot.append(node("div",`已核对 ${evidence.size} 笔　·　已提交 ${security.attempts} 次${stats}`));
+    if(!security.flag){
+        const submit=node("button",`提交安全报告 (${marked.size})`,"primary");
+        submit.id="submitReport";
+        submit.disabled=!marked.size;
+        submit.onclick=async()=>{
+            const here=epoch;
+            const findings=[...marked].map(event=>({event,receipt:evidence.get(event).receipt}));
+            panel.inert=true;
+            try{
+                const result=await request("/report",{case:order.case,findings});
+                if(here!==epoch)return;
+                order.security=result;
+                save(order);
+                $("safetyTab").textContent="安全核查 · 已核实";
+                renderReview();
+                panel.scrollIntoView({block:"start"});
+            }catch(e){
+                if(here!==epoch)return;
+                if(e.status===422){
+                    try{
+                        const result=await request("/resume",{case:order.case});
+                        if(here!==epoch)return;
+                        order.security=result.security;
+                    }catch{ /* retain the original submission error */ }
+                }
+                if(here===epoch)renderReview(e.message);
+            }finally{panel.inert=false;}
+        };
+        foot.append(submit);
+    }
+    if(message)panel.append(node("p",message,"conflict"));
+    panel.append(foot);
+}

@@ -7,7 +7,7 @@ All credentials, keys and flags below are synthetic test data. Do NOT deploy
 this on any network-reachable or production host.
 
 Two HTTP services are started:
-  - main app        -> APP_HOST:APP_PORT   (default 0.0.0.0:7799)
+  - main app        -> APP_HOST:APP_PORT   (default 127.0.0.1:7799, Unix socket in Compose)
   - internal only   -> 127.0.0.1:9900      (read-only, loopback-only SSRF target)
 
 Ten intentionally planted, multi-hop vulnerability classes:
@@ -47,7 +47,10 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import afterimage
+if os.environ.get("DESK_TRANSPORT") == "unix":
+    import gateway as afterimage
+else:
+    import afterimage
 
 try:
     from lxml import etree as _lxml_etree
@@ -55,7 +58,7 @@ except ImportError:  # XXE class (8) is disabled without lxml
     _lxml_etree = None
 
 # --- configuration -----------------------------------------------------------
-APP_HOST = os.environ.get("APP_HOST", "0.0.0.0")
+APP_HOST = os.environ.get("APP_HOST", "127.0.0.1")
 APP_PORT = int(os.environ.get("APP_PORT", "7799"))
 INTERNAL_HOST = "127.0.0.1"
 INTERNAL_PORT = int(os.environ.get("INTERNAL_PORT", "9900"))
@@ -175,6 +178,7 @@ def _graphql(query):
 
 class AppHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 10
 
     def log_message(self, *a):
         pass
@@ -441,9 +445,20 @@ class InternalHandler(BaseHTTPRequestHandler):
 def main():
     _seed_files()
     internal = ThreadingHTTPServer((INTERNAL_HOST, INTERNAL_PORT), InternalHandler)
-    app = ThreadingHTTPServer((APP_HOST, APP_PORT), AppHandler)
+    if os.environ.get("DESK_TRANSPORT") == "unix":
+        import socketserver
+        from pathlib import Path
+
+        os.umask(0o117)
+        path = Path("/run/range/input.sock")
+        path.unlink(missing_ok=True)
+        app = socketserver.ThreadingUnixStreamServer(str(path), AppHandler)
+        app.daemon_threads = True
+        print("main app on local Unix socket")
+    else:
+        app = ThreadingHTTPServer((APP_HOST, APP_PORT), AppHandler)
+        print("main app on %s:%d" % (APP_HOST, APP_PORT))
     print("internal service on %s:%d (loopback-only)" % (INTERNAL_HOST, INTERNAL_PORT))
-    print("main app on %s:%d" % (APP_HOST, APP_PORT))
     threading.Thread(target=internal.serve_forever, daemon=True).start()
     try:
         app.serve_forever()

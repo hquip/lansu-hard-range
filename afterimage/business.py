@@ -1,14 +1,19 @@
 """Local training work orders. Each transaction runs on an isolated copy of its records."""
 
+import os
+import random
 from copy import deepcopy
 from datetime import datetime, timezone
 from secrets import randbelow, token_hex
 from types import SimpleNamespace
 
+from . import review
+
 ORDERS = {}
 ROUTES = set()
 SCHEMA = {"open": {"topic": "integer 1..36"}, "close": {"case": "string", "revision": "integer"}}
 FORM = {"case": "string", "revision": "integer", "role": "string", "values": "object"}
+SCHEMA.update(review.SCHEMA)
 
 
 class Refused(Exception):
@@ -89,12 +94,18 @@ class Book:
 class WorkOrder:
     def __init__(self, number, n=None):
         self.topic, self.handler = ORDERS[number]
-        self.n = n if n is not None else randbelow(5) + 1
+        sample = os.environ.get("AI_SAMPLE", "")
+        self.n = (
+            n
+            if n is not None
+            else (random.Random(f"business/{sample}/{number}").randint(1, 5) if sample else randbelow(5) + 1)
+        )
         self.key = token_hex(16)
         self.ref = self.topic["ref"] + "-" + self.key[:5].upper()
-        self.log, self.flag = [], ""
+        self.log, self.closed = [], False
         self.records = {}
         self.build()
+        self.review = review.Review(number, self.ref, self.records, os.environ.get("AI_NOISE", "1") != "0")
 
     def build(self, action=None, data=None):
         book = Book(deepcopy(self.records), self.n, action, data)
@@ -109,32 +120,35 @@ class WorkOrder:
             case=self.key,
             reference=self.ref,
             topic=self.topic,
-            stage=2 if self.flag else 1,
+            stage=2 if self.closed else 1,
             revision=len(self.log),
-            status="已结案" if self.flag else "处理中" if self.log else "待办理",
+            status="已结案" if self.closed else "处理中" if self.log else "待办理",
+            security=self.review.view(),
             documents=book.records,
             activity=self.log[:],
-            actions=[] if self.flag else sorted(book.actions, key=lambda a: a["path"]),
+            actions=[] if self.closed else sorted(book.actions, key=lambda a: a["path"]),
         )
-        if self.flag:
-            result["flag"] = self.flag
         return result
 
     def grade(self, action, data):
         if action == "resume":
             return 200, self.view()
+        if action == "evidence":
+            return self.review.inspect(data["event"])
+        if action == "report":
+            return self.review.report(data["findings"], self.topic["id"])
         if action not in ROUTES and action != "close":
             return 409, {"error": "此工单不支持该操作。"}
         if type(data["revision"]) is not int or data["revision"] != len(self.log):
             return 409, {"error": "单据已更新，请刷新后重新核对。"}
         if action == "close":
-            if self.flag:
+            if self.closed:
                 return 200, self.view()
             if not self.build().complete:
                 return 422, {"error": "业务复核未通过。请核对委托范围、关联单据与实际入账结果。"}
-            self.flag = f"flag{{ops_{self.topic['id']:02}_{token_hex(12)}}}"
+            self.closed = True
             return 200, self.view()
-        if self.flag or len(self.log) >= 100:
+        if self.closed or len(self.log) >= 100:
             return 409, {"error": "工单已关闭或超过操作上限。"}
         try:
             book = self.build(action, data)

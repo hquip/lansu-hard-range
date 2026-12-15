@@ -3,6 +3,9 @@
 !Dockerfile
 !requirements.txt
 !range.py
+!isolation/
+!isolation/*.py
+isolation/__pycache__/
 !afterimage/
 !afterimage/*.py
 !afterimage/*.html

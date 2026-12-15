@@ -246,7 +246,8 @@ class Workflows(unittest.TestCase):
                     status, result = case.grade("close", complete)
                     self.assertEqual(status, 200)
                     self.assertEqual(result["status"], "已结案")
-                    self.assertTrue(result["flag"].startswith("flag{ops_"))
+                    self.assertNotIn("flag",result)
+                    self.assertNotIn("flag",result["security"])
                     self.assertEqual(case.grade("close", complete), (200, result))
                     self.assertFalse(result["actions"])
                     self.assertEqual(case.grade(moves[0][0], complete)[0], 409)
@@ -343,7 +344,8 @@ class BusinessHTTP(unittest.TestCase):
                     for move in journeys(app.CASES[key].n)[topic]:
                         view = post(move[0], payload(view, move))
                     result = post("close", dict(case=key, revision=view["revision"]))
-                    self.assertIn("flag", result)
+                    self.assertNotIn("flag", result)
+                    self.assertNotIn("flag", result["security"])
                     self.assertEqual(result, post("resume", dict(case=key)))
             finally:
                 srv.shutdown()

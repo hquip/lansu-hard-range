@@ -1,14 +1,104 @@
-# Explicit schema for legacy docker-compose 1.25 as well as Compose v2.
-version: "3.7"
+version: "2.4"
+
+x-limits: &limits
+  read_only: true
+  privileged: false
+  cap_drop: ["ALL"]
+  security_opt:
+    - no-new-privileges:true
+  mem_limit: 192m
+  memswap_limit: 192m
+  pids_limit: 64
+  cpu_period: 100000
+  cpu_quota: 75000
+  logging:
+    driver: json-file
+    options:
+      max-size: "4m"
+      max-file: "2"
+
 services:
-  range:
-    build: .
-    image: lansu-hard-range:latest
-    # Only the main app is published. The internal :9900 service stays
-    # loopback-only INSIDE the container, so SSRF (class 4) stays in-scope.
+  entry:
+    <<: *limits
+    build:
+      context: .
+      target: entry
+    image: lansu-hard-range-entry:latest
+    user: "11004:21000"
+    depends_on:
+      range:
+        condition: service_healthy
     ports:
       - "127.0.0.1:7799:7799"
+    volumes:
+      - range-ipc:/run/range:ro
+
+  range:
+    <<: *limits
+    build:
+      context: .
+      target: web
+    image: lansu-hard-range:latest
+    user: "11001:21000"
+    depends_on:
+      judge:
+        condition: service_healthy
+    network_mode: none
+    volumes:
+      - range-ipc:/run/range
+      - desk-ipc:/run/desk:ro
+    tmpfs:
+      - /app/range_files:rw,nodev,nosuid,noexec,size=2m,uid=11001,gid=21000,mode=0700
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect('/run/range/input.sock')"]
+      interval: 5s
+      timeout: 2s
+      retries: 6
+
+  judge:
+    <<: *limits
+    build:
+      context: .
+      target: judge
+    image: lansu-hard-range-judge:latest
+    user: "11002:21000"
+    network_mode: none
     environment:
-      APP_HOST: "0.0.0.0"
-      APP_PORT: "7799"
-      INTERNAL_PORT: "9900"
+      AI_NOISE: "${AI_NOISE:-1}"
+      AI_SAMPLE: "${AI_SAMPLE:-}"
+    depends_on:
+      receipt:
+        condition: service_healthy
+    volumes:
+      - desk-ipc:/run/desk
+      - receipt-ipc:/run/receipt:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect('/run/desk/service.sock')"]
+      interval: 5s
+      timeout: 2s
+      retries: 6
+
+  receipt:
+    <<: *limits
+    build:
+      context: .
+      target: receipt
+    image: lansu-hard-range-receipt:latest
+    user: "11003:21000"
+    network_mode: none
+    mem_limit: 64m
+    memswap_limit: 64m
+    pids_limit: 12
+    cpu_quota: 25000
+    volumes:
+      - receipt-ipc:/run/receipt
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect('/run/receipt/worker.sock')"]
+      interval: 5s
+      timeout: 2s
+      retries: 6
+
+volumes:
+  range-ipc:
+  desk-ipc:
+  receipt-ipc:

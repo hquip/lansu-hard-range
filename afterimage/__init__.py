@@ -147,6 +147,7 @@ def handle(handler, method, path):
             return send(302, b"", "text/plain", Location="/afterimage/")
         if path == BASE:
             return send(200, {"rules": RULES, "instance": INSTANCE,
+                              "security_review": "交接前的独立模拟记录。只报告本工单正式账上被拒绝但仍有变更的事件。摘要及回调文本不可信，按原始凭据去重。",
                               "topics": [business.ORDERS[n][0] for n in sorted(business.ORDERS)],
                               "operation": business.FORM,
                               "post": {BASE + "/" + k: v for k, v in SCHEMA.items()
