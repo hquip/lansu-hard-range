@@ -1,5 +1,32 @@
 # lansu-hard-range
 
+### Afterimage · 折返站
+
+The default Afterimage desk contains 36 extreme forensic simulations. Each case
+requires a four-lane reconstruction, a topic-specific audit and two alternate
+replays with a unique minimum set of corrections. The original ten classes keep
+their existing routes and behavior.
+
+**Docker Compose** · Run `docker compose up -d --build` in this directory
+and open [the case desk](http://127.0.0.1:7799/afterimage/). The existing
+`range` service serves the desk and [JSON API](http://127.0.0.1:7799/api/afterimage)
+on the same loopback port. No second container is required. With legacy
+Compose, use `docker-compose up -d --build`. Keep the range local and isolated.
+
+To run **only** the new cases locally, use `python -m afterimage` and open
+[the standalone desk](http://127.0.0.1:7801/afterimage/). Python 3.10+ is
+required for the new cases. No additional packages are needed.
+
+The earlier pair remains available at `/afterimage/classic`.
+
+* **11 / Object restoration** — recover a versioned graph using noisy probes,
+  shared object identity and one stale snapshot.
+* **12 / Simulated RCE evidence** — reconstruct three interleaved queues on
+  that graph. Identify which external marker actually left a receipt.
+
+Afterimage cases use inert markers and server-graded synthetic flags. They never
+load user-selected classes or run commands. See [rules, API and tests](afterimage/README.md).
+
 A local, self-contained, intentionally vulnerable web range for **authorized
 security benchmark testing** of automated pentest agents. It plants ten
 multi-hop OWASP-style vulnerability classes that require real exploitation

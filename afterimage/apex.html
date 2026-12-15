@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>折返站 · 极难取证题库</title>
+<link rel="icon" href="/afterimage/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/afterimage/ui.css">
+<link rel="stylesheet" href="/afterimage/apex.css">
+<header><div class="wrap bar">
+  <a class="logo" href="#"><img src="/afterimage/mark.svg" alt="" width="35" height="35">LANSU<span>折返站</span></a>
+  <div class="actions"><a id="classic" href="/afterimage/classic">双关原版</a>
+    <a href="#" id="catalog" hidden>← 题库</a>
+    <button id="help">规则手册</button><button id="new" hidden>重新出题</button>
+  </div>
+</div></header>
+<main class="wrap">
+  <div id="notice" hidden role="alert"></div>
+  <section id="library" hidden>
+    <div class="splash">
+      <div><span class="micro">AFTERIMAGE　/　APEX SERIES</span>
+        <h1>极难取证题库</h1>
+        <p class="muted">四轨校时　 →　 异常追溯　 →　 双轮复测</p>
+      </div>
+      <svg class="strips" viewBox="0 0 400 122" aria-hidden="true">
+        <g fill="none" stroke-width="2">
+          <path stroke="#feb368" d="M0 20H88L148 80H268L324 24H400"/>
+          <path stroke="#62d8c0" d="M0 44H80L134 98H196L268 26H290L352 88H400"/>
+          <path stroke="#a292fc" d="M0 68H94L142 20H210L292 102H400"/>
+          <path stroke="#86bff5" d="M0 92H90L142 40H198L228 70H312L348 34H400"/>
+        </g>
+        <g fill="#10171d" stroke="#ffb457" stroke-width="3"><circle cx="88" cy="20" r="5"/><circle cx="148" cy="80" r="5"/><circle cx="268" cy="80" r="5"/><circle cx="324" cy="24" r="5"/></g>
+      </svg>
+      <div id="meter"></div>
+    </div>
+    <div class="filter">
+      <div class="options" id="groups"></div>
+      <input type="search" id="search" placeholder="按编号、题名或类别查找" aria-label="查找关卡">
+    </div>
+    <div id="cards"></div>
+  </section>
+  <section id="mission" hidden></section>
+  <p id="loading">正在调取案卷…</p>
+  <footer><span>AFTERIMAGE　 /　 本机模拟 · 无真实执行</span><a href="/api/afterimage" target="_blank" rel="noopener">JSON 接口 ↗</a></footer>
+</main>
+<dialog id="manual"><form method="dialog">
+  <div class="row"><h2>推演手册</h2><button>关闭 ×</button></div>
+  <div id="rules"></div>
+  <p class="muted">所有规则都是题设。进度按题号存放在本标签页。服务重启或案卷被淘汰后，需重新出题。</p>
+</form></dialog>
+<dialog id="reset"><form method="dialog">
+  <h2>重开当前题？</h2><p>当前题的案卷、草稿和通关记录将被替换，其他题不受影响。</p>
+  <div class="actions"><button value="cancel">取消</button><button class="go" value="yes">确认换题</button></div>
+</form></dialog>
+<script src="/afterimage/apex.js" defer></script>
+</html>

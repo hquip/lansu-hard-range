@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>折返站 · LANSU</title>
+<link rel="icon" href="/afterimage/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/afterimage/ui.css">
+<header><div class="wrap bar">
+  <div class="logo"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3"><path d="M2 9h19a7 7 0 0 1 0 14h-9m5-5-5 5 5 5M2 16h19M2 23h4"/></svg>LANSU <span>折返站</span></div>
+  <div class="actions"><a href="/afterimage/">极难题库</a><button id="help">规则手册</button><button id="new">↻ 新案卷</button></div>
+</div></header>
+<main class="wrap">
+  <section class="intro">
+    <div>
+      <div class="micro" id="serial">AFTERIMAGE &nbsp; / &nbsp; LOCAL LAB</div>
+      <h1 id="title">正在调取案卷</h1>
+      <div id="story">准备对象档案与三轨记录…</div>
+    </div>
+    <svg id="signal" viewBox="0 0 370 96" aria-hidden="true"></svg>
+  </section>
+  <nav>
+    <button id="tab1" class="active"><b>01</b> 反序列化推演</button>
+    <button id="tab2" disabled><b>02</b> RCE 证据推演</button>
+    <span id="status">本地模拟</span>
+  </nav>
+  <div id="notice" role="status" hidden></div>
+  <div id="board" aria-live="off"></div>
+  <footer><span>AFTERIMAGE &nbsp; / &nbsp; 仅模拟标记，未执行系统命令</span><a href="/api/afterimage" target="_blank" rel="noopener">JSON 接口 ↗</a></footer>
+</main>
+<dialog id="manual"><form method="dialog">
+  <div class="row"><h2>规则手册</h2><button>关闭 ×</button></div>
+  <div id="rules"></div>
+  <p class="muted">进度保存在当前标签页，服务重启或案卷被淘汰后失效。两枚 Flag 均在服务端判定后签发。</p>
+</form></dialog>
+<dialog id="reset"><form method="dialog">
+  <h2>开启新案卷？</h2><p>当前标签页的草稿与进度将换成一组新的档案和回执。</p>
+  <div class="actions"><button value="cancel">取消</button><button class="go" value="yes">确认开卷</button></div>
+</form></dialog>
+<script src="/afterimage/ui.js" defer></script>
+</html>

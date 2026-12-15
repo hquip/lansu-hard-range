@@ -1,0 +1,14 @@
+# Send only the runtime files to the builder.
+*
+!Dockerfile
+!requirements.txt
+!range.py
+!afterimage/
+!afterimage/*.py
+!afterimage/*.html
+!afterimage/*.css
+!afterimage/*.js
+!afterimage/*.svg
+afterimage/__pycache__/
+afterimage/*.pyc
+afterimage/README.md

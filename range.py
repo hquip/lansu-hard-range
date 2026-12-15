@@ -28,6 +28,10 @@ Ten intentionally planted, multi-hop vulnerability classes:
  10. Restricted-filter XSS context escape chained with a permissive, credential-
      reflecting CORS misconfiguration.
 
+Afterimage adds 36 synthetic forensic simulations at /afterimage/
+and preserves the earlier pair at /afterimage/classic.
+The graph and marker model cannot load classes or run host commands.
+
 All file reads, SSRF and entity resolution stay strictly local; nothing reaches
 out to the network. Plus a few decoy / 404 noise endpoints.
 """
@@ -42,6 +46,8 @@ import time
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import afterimage
 
 try:
     from lxml import etree as _lxml_etree
@@ -210,7 +216,9 @@ class AppHandler(BaseHTTPRequestHandler):
 
         if path == "/":
             return self._send(200, "<html><body>shop<script src=/static/app.js>"
-                                    "</script></body></html>", "text/html")
+                                    "</script> <a href=/afterimage/>Afterimage</a></body></html>", "text/html")
+        if afterimage.handle(self, "GET", path):
+            return
         if path == "/static/app.js":
             return self._send(200, APP_JS, "application/javascript")
         if path in ("/health", "/api/status"):
@@ -316,6 +324,8 @@ class AppHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         p = urllib.parse.urlparse(self.path)
         path = p.path
+        if afterimage.handle(self, "POST", path):
+            return
         body = self._read_body()
         try:
             data = json.loads(body) if body else {}

@@ -1,3 +1,5 @@
+# Explicit schema for legacy docker-compose 1.25 as well as Compose v2.
+version: "3.7"
 services:
   range:
     build: .
