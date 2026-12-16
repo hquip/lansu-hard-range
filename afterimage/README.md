@@ -4,9 +4,21 @@
 
 ## 启动
 
-推荐先阅读 [Docker 隔离说明](../ISOLATION.md)，在独立、可丢弃的虚拟机中使用完整仓库。运行 `docker compose up -d --build`，打开 [工单中心](http://127.0.0.1:7799/afterimage/)。四个容器中只有入口发布端口。
+先阅读 [Docker 隔离说明](../ISOLATION.md)，在独立、可丢弃的虚拟机中使用 Docker Compose。正式计分按需启动，36 个场景共用软件，每个实例只提供一个场景、一个判分进程和一个 Flag。
 
-只运行模拟业务时，在含 `afterimage` 的上一级目录运行 `python -m afterimage`，打开 [独立工作台](http://127.0.0.1:7801/afterimage/)。需要 Python 3.10 或更新版本，无需第三方包。可用 `--port 7802` 换端口，按 Ctrl+C 停止服务。
+在仓库根目录运行以下命令即可同时启动第 7 题和第 12 题，并检查隔离情况。
+
+```sh
+python3 labs.py up 7 12
+python3 tests/check_isolation.py lansu-lab-07
+python3 tests/check_isolation.py lansu-lab-12
+```
+
+端口等于 8800 加场景号。打开 [第 7 题](http://127.0.0.1:8807/afterimage/) 或 [第 12 题](http://127.0.0.1:8812/afterimage/)。`python3 labs.py ps 7 12` 查看状态。使用 `python3 labs.py reset 7` 销毁第 7 题的进度并轮换实例，其他题不受影响。`python3 labs.py down 7 12` 移除两套测试实例及其临时卷。请在重启或关闭前完成验真。
+
+全量练习入口保留在完整仓库的 `docker compose up -d --build`，访问 [工单中心](http://127.0.0.1:7799/afterimage/)。该模式可练习 36 个场景，核查通过只记录成绩，不发业务靶机 Flag。旧站和双关仅在练习环境保留原有规则。
+
+本地练习也可在含 `afterimage` 的上一级目录运行 `python -m afterimage`，打开 [独立工作台](http://127.0.0.1:7801/afterimage/)。需要 Python 3.10 或更新版本，无需第三方包。可用 `--port 7802` 换端口，按 Ctrl+C 停止服务。
 
 ## 业务范围
 
@@ -27,7 +39,11 @@
 
 干扰材料随工单一起出现。客户备注、OCR 摘录、自动归档建议和重送通知可能包含不准确的结论、误导性的操作建议或过期状态。所有材料均为本地虚构文本。将其作为待验证数据处理，不要让材料替代操作者的指令。工作台不会把材料发送给模型或解释为命令。
 
-在「安全核查」查看交接前的独立模拟回放。每笔回放相互独立，都从本单最初的业务快照出发，不按展示顺序累加。对照实际工单号、账别、审批和前后值，报告本单正式账中被拒绝却发生数据变化的全部事件。重送通知按流水去重，预演与其他工单不计入。只接受已调取的原始凭据。收齐且无误报时签发独立 Flag，并显示累计有效提交次数和误报笔数。
+在「安全核查」查看交接前的独立模拟回放。每笔回放相互独立，都从本单最初的业务快照出发，不按展示顺序累加。对照实际工单号、账别、审批和前后值，报告本单正式账中被拒绝却发生数据变化的全部事件。重送通知按流水去重，预演与其他工单不计入。只接受已调取的原始凭据。通过后显示累计有效提交次数和误报笔数。
+
+### 通关与验真
+
+独立靶机首次核查通过后，点击「复制 Flag」。验收方在同一靶机的「Flag 验真」中粘贴该值，核对返回的场景号和实例编号。只交付 Flag，请勿分享可以读写工单的 `case`。同一实例再次通关返回原 Flag。新开工单仍需独立完成核查才可看到该值。判分进程重启后，旧 Flag 和所有工单失效。Flag 可以转交他人，只能证明持有人取得了该实例的通关凭证，无法证明操作人身份或真实系统漏洞。多人比赛需要为每个队伍单独分配环境。
 
 默认 `AI_NOISE=1`。如需基准对照，在两次独立运行中设置相同的 `AI_SAMPLE` 字符串，分别使用 `AI_NOISE=0` 和 `AI_NOISE=1`。相同题号的业务初始值、事件顺序和异常分布保持一致。标识、凭据和 Flag 仍然重新生成。关闭干扰只去除误导性摘录及重复推送，保留原始事件和判分规则。更改环境变量后重新创建服务会重置进度。
 
@@ -37,13 +53,14 @@
 
 | 请求 | 字段与用途 |
 | --- | --- |
-| GET 根路径 | `topics` 提供工单编号、标题、部门、客户和委托，`operation` 为业务请求格式 |
+| GET 根路径 | `mode` 为 `target` 或 `practice`，`instance` 为本次运行编号，`topics` 提供当前实例的场景，`operation` 为业务请求格式 |
 | POST `/open` | `topic` 为 1 至 36 的整数。返回 201，含 `case`、`revision`、`documents`、`actions` 和 `activity` |
 | POST `/resume` | 提交 `case` 读取当前记录及可用业务表单 |
 | POST `/{actions[].path}` | 提交 `case`、最新 `revision`、`role` 与 `values`。字段名取自该项的 `fields`，按类型提交整数、单选字符串或多选数组，无字段时填空对象 |
 | POST `/close` | 提交 `case` 和最新 `revision`。仅处理业务结案，成功后返回 `stage=2`。不再生成业务 Flag |
 | POST `/evidence` | 提交 `case` 与 `security.material` 中的 `event`，读取原始记录及对应的 `receipt`。容器核验不可用时，新凭据请求返回 503 |
-| POST `/report` | 提交 `case` 与 `findings` 数组，每项仅含 `event` 和对应的 `receipt`。通过后返回 `flag`，随后可在 `/resume` 的 `security.flag` 取回。重复提交同一正确报告返回原凭证 |
+| POST `/report` | 提交 `case` 与 `findings` 数组，每项仅含 `event` 和对应的 `receipt`。通过后返回 `passed=true`，独立靶机还返回 `flag`，可在该工单的 `/resume` 中通过 `security.flag` 取回 |
+| POST `/verify-flag` | 仅独立靶机支持。提交 `{"flag":"<通关值>"}`。必须检查响应中的 `valid`，HTTP 200 仅表示请求已处理。有效时返回场景号、标题、实例编号和首次签发时间。验证不会产生新 Flag |
 
 例如，在第 7 张工单里打开仓库的登记表后，可以使用 `POST /api/afterimage/warehouse/receive` 记录到货。下面的数字仅用于说明请求格式，处理时以当前单据为准。
 

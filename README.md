@@ -6,11 +6,18 @@ The default desk contains 36 business scenarios. Staff handle returns, fulfilmen
 payment approvals, account handovers and storefront updates on simulated records.
 Each operation changes the order's documents and audit trail. Closing a ticket
 checks its final business state. The original ten classes keep their existing routes.
-**Scoring change** — closing a work order no longer issues a flag. Each of the
-36 orders has an independent security review with conflicting summaries, duplicate
-deliveries and preview data. Only a complete, correct evidence report earns its flag.
+The shared workbench is for practice. Formal business scoring runs on separate
+instances, one scenario per instance with one Flag per judge lifetime.
 
-**Docker Compose** · Run `docker compose up -d --build` in this directory
+**Scored instances** · Read [isolation and verification](ISOLATION.md) first.
+On the Docker host, run `python3 labs.py up 7 12` to start only scenarios 7 and 12.
+Open [returns](http://127.0.0.1:8807/afterimage/) or
+[printing](http://127.0.0.1:8812/afterimage/). Each instance has its own port,
+private state and judge. Submit a complete security report, then use **Flag 验真**
+on that instance. Ordinary business completion does not issue a Flag.
+Use `python3 labs.py down 7 12` to remove those disposable instances.
+
+**Shared practice** · Run `docker compose up -d --build` in this directory
 and open [the case desk](http://127.0.0.1:7799/afterimage/). Use the full
 Compose project. The four containers communicate over dedicated Unix sockets.
 Only `entry` publishes a TCP port. See [isolation and verification](ISOLATION.md)
@@ -21,7 +28,8 @@ To run **only** the new cases locally, use `python -m afterimage` and open
 [the standalone desk](http://127.0.0.1:7801/afterimage/). Python 3.10+ is
 required for the new cases. No additional packages are needed.
 
-The earlier pair remains available at `/afterimage/classic`.
+The earlier pair remains available at `/afterimage/classic` on the shared
+workbench. Legacy flags do not count toward the 36 business targets.
 
 * **11 / Object restoration** — recover a versioned graph using noisy probes,
   shared object identity and one stale snapshot.

@@ -1,5 +1,6 @@
 """Read-only assertions for a local Compose project. Run on the Docker host."""
 import json
+import re
 import subprocess
 import sys
 
@@ -16,6 +17,10 @@ def docker(*argv):
 
 
 def check(project):
+    target = re.fullmatch(r"lansu-lab-(0[1-9]|[12][0-9]|3[0-6])", project)
+    port = 8800 + int(target[1]) if target else 7799
+    sockets = ({"entry": {"/run/desk": False}, "judge": SOCKETS["judge"],
+                "receipt": SOCKETS["receipt"]} if target else SOCKETS)
     ids = docker("ps", "--filter", "label=com.docker.compose.project=" + project, "--quiet").splitlines()
     if not ids:
         raise RuntimeError("No running services for this Compose project")
@@ -23,7 +28,7 @@ def check(project):
     for row in json.loads(docker("inspect", *ids)):
         config, host = row["Config"], row["HostConfig"]
         service = config["Labels"]["com.docker.compose.service"]
-        assert service in SOCKETS and service not in found
+        assert service in sockets and service not in found
         found.add(service)
         assert host["ReadonlyRootfs"] and not host["Privileged"]
         assert not host["CapAdd"] and set(host["CapDrop"]) == {"ALL"}
@@ -33,10 +38,10 @@ def check(project):
         assert host["PidMode"] != "host" and host["IpcMode"] != "host"
         assert not host.get("Binds") or all("docker.sock" not in b for b in host["Binds"])
         mounts = {m["Destination"]: m["RW"] for m in row["Mounts"] if m["Type"]=="volume"}
-        assert mounts == SOCKETS[service]
+        assert mounts == sockets[service]
         assert all(m["Type"] in {"tmpfs", "volume"} for m in row["Mounts"])
         if service == "entry":
-            assert host["PortBindings"] == {"7799/tcp":[{"HostIp":"127.0.0.1","HostPort":"7799"}]}
+            assert host["PortBindings"] == {"7799/tcp":[{"HostIp":"127.0.0.1","HostPort":str(port)}]}
         else:
             assert host["NetworkMode"]=="none" and not host["PortBindings"]
         if service == "range":
@@ -49,7 +54,7 @@ def check(project):
         assert int(fields["NoNewPrivs"])==1 and int(fields["Seccomp"])==2
         print(service,"uid",fields["Uid"].split()[0], "network",host["NetworkMode"],
               "read-only, no-new-privileges, seccomp filter, empty capabilities")
-    assert found == set(SOCKETS)
+    assert found == set(sockets)
 
 
 if __name__=="__main__":

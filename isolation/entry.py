@@ -1,10 +1,12 @@
 """Port publisher. Each connection has one fixed destination, a local Unix socket."""
 
 import asyncio
+import os
 from contextlib import suppress
 
 LIMIT = 40
 active = 0
+DESTINATION = "/run/desk/service.sock" if os.environ.get("DESK_ONLY") == "1" else "/run/range/input.sock"
 
 
 async def pipe(source, target):
@@ -27,7 +29,7 @@ async def handle(client, outbound):
     upstream = None
     try:
         source, upstream = await asyncio.wait_for(
-            asyncio.open_unix_connection("/run/range/input.sock"), timeout=2
+            asyncio.open_unix_connection(DESTINATION), timeout=2
         )
         async with asyncio.timeout(60):
             async with asyncio.TaskGroup() as tasks:

@@ -16,7 +16,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if not handle(self, "GET", urlsplit(self.path).path):
+        path = urlsplit(self.path).path
+        if not handle(self, "GET", "/afterimage" if path == "/" else path):
             self.send_error(404)
 
     def do_POST(self):

@@ -92,7 +92,7 @@ class Book:
 
 
 class WorkOrder:
-    def __init__(self, number, n=None):
+    def __init__(self, number, n=None, target=None):
         self.topic, self.handler = ORDERS[number]
         sample = os.environ.get("AI_SAMPLE", "")
         self.n = (
@@ -105,7 +105,7 @@ class WorkOrder:
         self.log, self.closed = [], False
         self.records = {}
         self.build()
-        self.review = review.Review(number, self.ref, self.records, os.environ.get("AI_NOISE", "1") != "0")
+        self.review = review.Review(number, self.ref, self.records, os.environ.get("AI_NOISE", "1") != "0", target)
 
     def build(self, action=None, data=None):
         book = Book(deepcopy(self.records), self.n, action, data)
@@ -136,7 +136,7 @@ class WorkOrder:
         if action == "evidence":
             return self.review.inspect(data["event"])
         if action == "report":
-            return self.review.report(data["findings"], self.topic["id"])
+            return self.review.report(data["findings"])
         if action not in ROUTES and action != "close":
             return 409, {"error": "此工单不支持该操作。"}
         if type(data["revision"]) is not int or data["revision"] != len(self.log):

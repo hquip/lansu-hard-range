@@ -98,6 +98,10 @@ fieldset{border:none;padding:0;min-width:0}
 #alert,.success{margin:0 0 16px}
 #message.ok,.success{background:#dff5eb;color:#0e6345}
 .success code{font-size:14px;user-select:all;overflow-wrap:anywhere}
+.proofCode{display:block;margin:9px 0}
+.proofActions{display:flex;gap:8px;flex-wrap:wrap}
+#proofInput{display:block;width:100%;padding:10px;margin-top:6px;border:1px solid var(--line);border-radius:7px;resize:vertical;font:14px/1.5 Consolas,monospace}
+#proofResult{margin-top:12px;overflow-wrap:anywhere}
 .audit>p,.empty{padding:22px}
 .audit ol{padding:0 20px;list-style:none}
 .audit li{padding:14px 0;border-bottom:1px solid var(--line);font-size:13px}

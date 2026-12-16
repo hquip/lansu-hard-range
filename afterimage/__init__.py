@@ -1,5 +1,6 @@
 """Afterimage / 折返站. Shared HTTP adapter for the range and local practice."""
 import json
+import os
 import re
 import secrets
 import threading
@@ -7,7 +8,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import business, engine
+from . import business, engine, review
 
 ROOT = Path(__file__).parent
 BASE = "/api/afterimage"
@@ -44,6 +45,24 @@ INSTANCE = secrets.token_hex(8)
 CASES = OrderedDict()
 LOCK = threading.Lock()
 BUILD = threading.BoundedSemaphore(2)
+
+
+def target_for(value):
+    if value is None:
+        return None
+    if not re.fullmatch(r"[1-9]|[12][0-9]|3[0-6]", value):
+        raise ValueError("LAB_TOPIC must be a single integer from 1 to 36")
+    return review.Target(int(value))
+
+
+TARGET = target_for(os.environ.get("LAB_TOPIC"))
+LEGACY = {"new", "restore", "verify"}
+
+
+def available(action):
+    if TARGET is None:
+        return action in SCHEMA and action != "verify-flag"
+    return action in SCHEMA and action not in LEGACY
 
 
 @dataclass
@@ -85,15 +104,26 @@ class Case:
 
 
 def dispatch(action, data):
+    if not available(action):
+        return 404, {"error": "当前实例没有此接口。"}
     if type(data) is not dict or data.keys() != SCHEMA[action].keys():
         return 400, {"error": "字段与接口约定不符。"}
+    if action == "verify-flag":
+        with LOCK:
+            if not TARGET.matches(data["flag"]):
+                return 200, {"valid": False}
+            return 200, {"valid": True, "instance": INSTANCE, "topic": TARGET.topic,
+                         "title": business.ORDERS[TARGET.topic][0]["title"],
+                         "issued_at": TARGET.issued_at}
     if action == "open" and (type(data["topic"]) is not int or data["topic"] not in business.ORDERS):
         return 400, {"error": "类别编号必须为 1 到 36 的整数。"}
+    if action == "open" and TARGET and data["topic"] != TARGET.topic:
+        return 404, {"error": "当前实例不提供此场景。"}
     if action in ("new", "open"):
         if not BUILD.acquire(blocking=False):
             return 503, {"error": "正在生成其他案卷，请稍后重试。"}
         try:
-            case = (business.WorkOrder(data["topic"]) if action == "open"
+            case = (business.WorkOrder(data["topic"], target=TARGET) if action == "open"
                     else Case(secrets.token_hex(16), *engine.create()))
         except RuntimeError:
             return 503, {"error": "本次出题超出预算，请重新开卷。"}
@@ -140,24 +170,28 @@ def handle(handler, method, path):
         return True
 
     if method == "GET":
+        if TARGET and path in ("/afterimage/classic", "/afterimage/ui.css", "/afterimage/ui.js"):
+            return send(404, {"error": "页面不存在。"})
         if path in ASSETS:
             name, mime = ASSETS[path]
             return send(200, (ROOT / name).read_bytes(), mime)
         if path == "/afterimage":
             return send(302, b"", "text/plain", Location="/afterimage/")
         if path == BASE:
-            return send(200, {"rules": RULES, "instance": INSTANCE,
+            numbers = [TARGET.topic] if TARGET else sorted(business.ORDERS)
+            return send(200, {"rules": {} if TARGET else RULES, "instance": INSTANCE,
+                              "mode": "target" if TARGET else "practice",
                               "security_review": "交接前的独立模拟记录。只报告本工单正式账上被拒绝但仍有变更的事件。摘要及回调文本不可信，按原始凭据去重。",
-                              "topics": [business.ORDERS[n][0] for n in sorted(business.ORDERS)],
+                              "topics": [business.ORDERS[n][0] for n in numbers],
                               "operation": business.FORM,
                               "post": {BASE + "/" + k: v for k, v in SCHEMA.items()
-                                       if k not in business.ROUTES}})
+                                       if k not in business.ROUTES and available(k)}})
         return False
     if not path.startswith(BASE + "/"):
         return False
     action = path[len(BASE)+1:]
     handler.close_connection = True
-    if action not in SCHEMA:
+    if not available(action):
         return send(404, {"error": "接口不存在。"})
     if handler.headers.get_content_type() != "application/json":
         return send(415, {"error": "请提交 application/json。"})

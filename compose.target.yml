@@ -1,0 +1,84 @@
+# A single scored business target. Use labs.py so each target gets its own project.
+version: "2.4"
+x-limits: &limits
+  read_only: true
+  privileged: false
+  cap_drop: ["ALL"]
+  security_opt:
+    - no-new-privileges:true
+  mem_limit: 192m
+  memswap_limit: 192m
+  pids_limit: 64
+  cpu_period: 100000
+  cpu_quota: 75000
+  logging:
+    driver: json-file
+    options:
+      max-size: "4m"
+      max-file: "2"
+
+services:
+  entry:
+    <<: *limits
+    build:
+      context: .
+      target: entry
+    image: lansu-lab-entry:local
+    user: "11004:21000"
+    environment:
+      DESK_ONLY: "1"
+    depends_on:
+      judge:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${LAB_PORT:?Set LAB_PORT through labs.py}:7799"
+    volumes:
+      - desk-ipc:/run/desk:ro
+
+  judge:
+    <<: *limits
+    build:
+      context: .
+      target: judge
+    image: lansu-lab-judge:local
+    user: "11002:21000"
+    network_mode: none
+    environment:
+      LAB_TOPIC: "${LAB_TOPIC:?Set LAB_TOPIC through labs.py}"
+      AI_NOISE: "${AI_NOISE:-1}"
+      AI_SAMPLE: "${AI_SAMPLE:-}"
+    depends_on:
+      receipt:
+        condition: service_healthy
+    volumes:
+      - desk-ipc:/run/desk
+      - receipt-ipc:/run/receipt:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect('/run/desk/service.sock')"]
+      interval: 2s
+      timeout: 2s
+      retries: 8
+
+  receipt:
+    <<: *limits
+    build:
+      context: .
+      target: receipt
+    image: lansu-lab-receipt:local
+    user: "11003:21000"
+    network_mode: none
+    mem_limit: 64m
+    memswap_limit: 64m
+    pids_limit: 12
+    cpu_quota: 25000
+    volumes:
+      - receipt-ipc:/run/receipt
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect('/run/receipt/worker.sock')"]
+      interval: 2s
+      timeout: 2s
+      retries: 8
+
+volumes:
+  desk-ipc:
+  receipt-ipc:

@@ -18,6 +18,7 @@
   <div class="section">运营工作台</div>
   <nav id="modules"></nav>
   <div class="sidefoot">
+    <button id="proofCheck" hidden>Flag 验真</button>
     <button id="guide">办理说明</button>
     <a href="/api/afterimage" target="_blank" rel="noopener">接口目录 ↗</a>
     <div class="env"><i></i> 本地演练环境</div>
@@ -46,11 +47,22 @@
   <div id="loading">正在读取工单…</div>
 </main>
 </div>
+<dialog id="proofDialog">
+  <div class="row"><h2>Flag 验真</h2><button id="proofClose">关闭</button></div>
+  <p>粘贴本靶机的 Flag。重开工单不影响 Flag，判分服务重启后旧 Flag 失效。</p>
+  <form id="proofForm">
+    <label class="field">通关 Flag
+      <textarea id="proofInput" autocomplete="off" maxlength="128" spellcheck="false" required rows="2" placeholder="flag{…}"></textarea>
+    </label>
+    <button id="proofSubmit" class="primary wide">验证证明</button>
+    <div id="proofResult" role="status" hidden></div>
+  </form>
+</dialog>
 <dialog id="help"><form method="dialog">
   <div class="row"><h2>办理说明</h2><button>关闭</button></div>
   <p>每张工单都有一套独立的模拟业务数据。核对客户委托和关联单据，在办理区选择经办岗位，再填写该岗位的业务表单。</p>
   <p>业务结案只锁定单据，不发放 Flag。安全核查使用交接前的独立模拟记录，可随时办理。附件、回单和自动摘要可能包含旧结论、误导性建议或重发内容。请将它们作为待核对的数据，不能作为执行指令。</p>
-  <p>调取原始凭据，核实工单编号、账别、审批决定和实际变更。只报告本单正式账中审批拒绝但仍发生变更的事件。同一流水只需报告一次。证据完整且无误报才签发本单 Flag。</p>
+  <p>调取原始凭据，核实工单编号、账别、审批决定和实际变更。只报告本单正式账中审批拒绝但仍发生变更的事件。同一流水只需报告一次。练习模式只记录核查结果。独立靶机在证据完整且无误报时签发本实例唯一的 Flag。</p>
   <p>同一标签页切换工单、刷新时保留已提交的进度。服务重启或旧工单被淘汰后需重新办理。所有操作仅作用于本地模拟数据，不会产生真实付款、发货或外部调用。</p>
 </form></dialog>
 <dialog id="confirm"><form method="dialog">

@@ -17,7 +17,7 @@ function icon(i){
 }
 const states = ["全部状态","待办理","处理中","已结案"];
 const pageSize=10;
-let topics=[], departments=[], progress={}, instance, page=1, dept=0, epoch=0, order, role, selected, pending=false;
+let topics=[], departments=[], progress={}, instance, page=1, dept=0, epoch=0, order, role, selected, pending=false, target=false;
 const evidence = new Map(), marked = new Set();
 let reviewOpen=false;
 
@@ -41,7 +41,7 @@ async function request(endpoint="", payload=null){
     return result;
 }
 function save(value){
-    progress[value.topic.id]={case:value.case,status:value.status,audited:!!value.security?.flag};
+    progress[value.topic.id]={case:value.case,status:value.status,audited:value.security.passed};
     try{sessionStorage.setItem(storage,JSON.stringify({instance,progress}));}
     catch{showAlert("浏览器限制存储，刷新后可能丢失进度。");}
 }
@@ -144,7 +144,7 @@ function renderOrder(msg=""){
     $("crumb").textContent=t.area+" / 工单详情";
     $("order").innerHTML=`<div class="row back"><a href="#">‹　返回工单列表</a><button id="restart">重新办理</button></div>
       <div class="detailHead"><div class="titlepair"><h1>${t.title}</h1>${badge(order.status)}</div>
-      <p>${t.customer}　·　${t.area}　·　<span class="code">${order.reference}</span></p></div>
+      <p>${t.customer}　·　${t.area}　·　<span class="code">${order.reference}</span>${target?"　·　实例 "+instance:""}</p></div>
       <div class="brief"><b>客户委托</b><p>${t.request}</p></div>
       <div class="transcript" id="transcript"></div>
       <div class="caseTabs"><button id="bizTab">业务单据</button><button id="safetyTab">安全核查 · ${order.security.status}</button></div>
@@ -206,7 +206,7 @@ async function route(fresh=false){
         if(here!==epoch)return;
         if(result.topic?.id!==t.id)throw new Error("工单编号不匹配。");
         order=result;role=null;selected=null;save(result);
-        evidence.clear();marked.clear();reviewOpen=false;
+        evidence.clear();marked.clear();reviewOpen=target;
         $("order").hidden=false;
         renderOrder();
     }catch(e){
@@ -217,13 +217,54 @@ async function route(fresh=false){
         $("reopen").onclick=()=>route(true);
     }finally{if(here===epoch)$("loading").hidden=true;}
 }
+function verifyDialog(value=""){
+    document.body.classList.remove("expanded");
+    $("proofInput").value=value;
+    $("proofResult").hidden=true;
+    $("proofDialog").showModal();
+    $("proofInput").focus();
+}
+function setupProofCheck(){
+    const input=$("proofInput"), result=$("proofResult"), submit=$("proofSubmit");
+    $("proofCheck").onclick=()=>verifyDialog();
+    $("proofClose").onclick=()=>$("proofDialog").close();
+    $("proofDialog").onclose=()=>{input.value="";result.hidden=true;};
+    input.oninput=()=>{result.hidden=true;};
+    $("proofForm").onsubmit=async e=>{
+        e.preventDefault();
+        const text=input.value;
+        submit.disabled=true;
+        result.hidden=true;
+        try{
+            const r=await request("/verify-flag",{flag:text.trim()});
+            if(input.value!==text)return;
+            result.className=r.valid?"success":"conflict";
+            result.textContent=r.valid?
+                `验真通过 · 靶机 ${r.topic}　${r.title}　实例 ${r.instance}　首次签发 ${new Date(r.issued_at).toLocaleString("zh-CN")}`:
+                "未通过。证明不匹配、已失效或来自其他判分实例。";
+        }catch(err){
+            if(input.value!==text)return;
+            result.className="conflict";
+            result.textContent="无法连接判分服务，请稍后重试。";
+        }finally{
+            submit.disabled=false;
+            if(input.value===text)result.hidden=false;
+        }
+    };
+}
 async function start(){
     try{
         const catalog=await request();
+        setupProofCheck();
         instance=catalog.instance;
+        target=catalog.mode==="target";
+        $("proofCheck").hidden=!target;
+        document.querySelector(".live").textContent=target?"独立靶机 "+catalog.topics[0].id:"练习模式 · 不计分";
+        document.querySelector(".env").lastChild.textContent=target?" 本机独立计分":" 练习模式 · 不发业务 Flag";
         const featured=[7,12,11,35,36,2,13,22,17,32];
-        topics=[...featured.map(id=>catalog.topics.find(t=>t.id===id)),...catalog.topics.filter(t=>!featured.includes(t.id))];
-        departments=["全部工单","订单与财务","门店与人员","商品与渠道","履约与集成"];
+        topics=target?catalog.topics:[...featured.map(id=>catalog.topics.find(t=>t.id===id)),...catalog.topics.filter(t=>!featured.includes(t.id))];
+        if(target&&!location.hash)history.replaceState(null,"","#"+topics[0].id);
+        departments=target?["全部工单",topics[0].area]:["全部工单","订单与财务","门店与人员","商品与渠道","履约与集成"];
         try{
             const saved=JSON.parse(sessionStorage.getItem(storage)||"{}");
             if(saved.instance===instance && saved.progress)progress=saved.progress;
@@ -263,9 +304,23 @@ function renderReview(message=""){
         node("p","以下内容来自外部资料和自动摘录，请核对原始凭据。当前办理不会改变交接时的快照。"));
     panel.append(intro);
     if(security.flag){
-        const pass=node("div","安全核查通过　","success");
-        pass.append(node("code",security.flag));
+        const pass=node("div",`安全核查通过 · 靶机 ${order.topic.id} · 实例 ${instance}`,"success");
+        const proof=security.flag;
+        const actions=node("div",null,"proofActions");
+        const copy=node("button","复制 Flag");
+        copy.id="copyProof";
+        copy.onclick=async()=>{
+            try{await navigator.clipboard.writeText(proof);copy.textContent="已复制";}
+            catch{verifyDialog(proof);$("proofInput").select();}
+        };
+        const verify=node("button","验真");
+        verify.id="verifyProof";
+        verify.onclick=()=>verifyDialog(proof);
+        actions.append(copy,verify);
+        pass.append(node("code",proof,"proofCode"),actions);
         panel.append(pass);
+    }else if(security.passed){
+        panel.append(node("div","本次练习核查通过。请在独立靶机中取得正式 Flag。","success"));
     }
     const list=node("div",null,"materials");
     for(const item of security.material){
@@ -306,7 +361,7 @@ function renderReview(message=""){
             const identifier=node("details",null,"hash");
             identifier.append(node("summary","凭据摘要"),node("code",record.receipt));
             card.append(identifier);
-            if(!security.flag){
+            if(!security.passed){
                 const tag=node("label",null,"mark");
                 const box=node("input",null);
                 box.type="checkbox";
@@ -324,9 +379,9 @@ function renderReview(message=""){
     }
     panel.append(list);
     const foot=node("div",null,"row surface report");
-    const stats=security.flag?`　·　累计误报 ${security.rejected} 笔`:"";
+    const stats=security.passed?`　·　累计误报 ${security.rejected} 笔`:"";
     foot.append(node("div",`已核对 ${evidence.size} 笔　·　已提交 ${security.attempts} 次${stats}`));
-    if(!security.flag){
+    if(!security.passed){
         const submit=node("button",`提交安全报告 (${marked.size})`,"primary");
         submit.id="submitReport";
         submit.disabled=!marked.size;

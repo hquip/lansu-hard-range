@@ -7,6 +7,7 @@ import random
 import secrets
 import socket
 from copy import deepcopy
+from datetime import datetime, timezone
 
 # Two possible side effects plus an unreliable recommendation, in the language of
 # each ticket. +N / -N are relative to the read-only opening snapshot.
@@ -50,6 +51,7 @@ MATERIAL = """
 """.strip().splitlines()
 
 SCHEMA = {
+    "verify-flag": {"flag": "string"},
     "evidence": {"case": "string", "event": "string"},
     "report": {"case": "string", "findings": [{"event": "string", "receipt": "string"}]},
 }
@@ -94,14 +96,38 @@ def violation(event, reference):
     )
 
 
+class Target:
+    """One scoreboard per isolated judge process, independent of session lifetimes."""
+
+    def __init__(self, topic):
+        self.topic = topic
+        self.flag = ""
+        self.issued_at = None
+
+    def issue(self):
+        # Work order transitions, including this first issuance, run under the dispatch lock.
+        if not self.flag:
+            self.flag = f"flag{{audit_{self.topic:02}_{secrets.token_hex(16)}}}"
+            self.issued_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        return self.flag
+
+    def matches(self, flag):
+        return bool(self.flag and isinstance(flag, str) and flag.isascii()
+                    and secrets.compare_digest(self.flag, flag))
+
+
 class Review:
     """Frozen pre-handover traces never modify a live order."""
 
-    def __init__(self, number, reference, documents, noisy=True):
+    def __init__(self, number, reference, documents, noisy=True, target=None):
         self.reference = reference
         self.noisy = noisy
         self.records, self.read = {}, {}
         self.material = []
+        if target is not None and target.topic != number:
+            raise ValueError("topic does not belong to this judge")
+        self.target = target
+        self.passed = False
         self.flag = ""
         self.attempts = 0
         self.rejected = 0
@@ -169,13 +195,16 @@ class Review:
 
     def view(self):
         result = dict(
+            passed=self.passed,
             material=deepcopy(self.material),
             attempts=self.attempts,
-            status="已核实" if self.flag else "待核实",
+            status="已核实" if self.passed else "待核实",
         )
+        if self.passed:
+            result["rejected"] = self.rejected
         if self.flag:
             result["flag"] = self.flag
-            result["rejected"] = self.rejected
+            result["issued_at"] = self.target.issued_at
         return result
 
     def inspect(self, key):
@@ -189,7 +218,7 @@ class Review:
             return 503, {"error": "核验服务不可用，本次未签发凭据。"}
         return 200, dict(event, receipt=self.read[key])
 
-    def report(self, findings, number):
+    def report(self, findings):
         if type(findings) is not list or not 1 <= len(findings) <= len(self.records):
             return 400, {"error": "请提交不重复的异常事件及其凭据。"}
         submitted = set()
@@ -207,11 +236,13 @@ class Review:
                 return 422, {"error": "凭据缺失、重复或与本单不符。"}
             submitted.add(f["event"])
         required = {k for k, v in self.records.items() if violation(v, self.reference)}
-        if not self.flag:
+        if not self.passed:
             self.attempts += 1
             self.rejected += len(submitted - required)
         if required != submitted:
             return 422, {"error": "证据不足或存在误报。请复核原始记录。"}
-        if not self.flag:
-            self.flag = f"flag{{audit_{number:02}_{secrets.token_hex(12)}}}"
+        if not self.passed:
+            if self.target is not None:
+                self.flag = self.target.issue()
+            self.passed = True
         return 200, self.view()
