@@ -1,4 +1,4 @@
-"""Serve the simulated operations desk and the two legacy puzzles on loopback."""
+"""Serve the simulated operations desk on loopback."""
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit

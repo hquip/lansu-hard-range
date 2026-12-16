@@ -1,50 +1,28 @@
-"""Afterimage / 折返站. Shared HTTP adapter for the range and local practice."""
+"""Afterimage business desk. Shared HTTP adapter for the range and local practice."""
 import json
 import os
 import re
 import secrets
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass
 from pathlib import Path
 
-from . import business, engine, review
+from . import business, review
 
 ROOT = Path(__file__).parent
 BASE = "/api/afterimage"
-ASSETS = {"/afterimage/": ("desk.html", "text/html"),
-          "/afterimage/classic": ("index.html", "text/html"),
-          "/afterimage/desk.js": ("desk.js", "text/javascript"),
-          "/afterimage/desk.css": ("desk.css", "text/css"),
-          "/afterimage/mark.svg": ("mark.svg", "image/svg+xml"),
-          "/afterimage/ui.js": ("ui.js", "text/javascript"),
-          "/afterimage/ui.css": ("ui.css", "text/css")}
-RULES = {
-    "archive": [
-        "12 个对象按 ID 区分，同音不代表同一对象。v2 原始字段依次为 L、R，v1 则为 R、L。用袋中的 9 个 ID 各补一个空位，已知引用不消耗袋中条目。",
-        "每条探针独立冷启动。读 L 或 R 前，看当前对象此前的离开次数。奇数次就交换方向，偶数次照读。沿引用移动，给出发对象记一次离开，自环也算。",
-        "音轨从第一个落点开始，? 表示丢帧。去重数按对象 ID 计算，包含起点。恰有一整条探针来自旧快照，找出它并让其余八条完全成立。"
-    ],
-    "reel": [
-        "三个队列各有六张卡，队内顺序固定。18 拍共用一个游标，开始时所有离开次数和槽位清零。每拍取一张队首卡，沿用第一关换向规则，先移动，再操作落点的槽。",
-        "IN 写入外来标记，SYS 写入本地标记，均覆盖原值，标记取写入卡号。SIM 只预演，RUN 对非空槽落印并清空，CLR 仅清空。空槽上的后三种操作都无效果。",
-        "音为落点音色，占为操作前该槽是否非空，存为操作后全局非空槽总数。缺帧不设约束。这次没有旧数据。还原完整顺序并指出唯一一次外来标记落印的写入卡、RUN 卡和槽 ID。"
-    ],
+ASSETS = {
+    "/afterimage/": ("desk.html", "text/html"),
+    "/afterimage/desk.js": ("desk.js", "text/javascript"),
+    "/afterimage/desk.css": ("desk.css", "text/css"),
+    "/afterimage/mark.svg": ("mark.svg", "image/svg+xml"),
 }
-SCHEMA = {
-    "new": {}, "resume": {"case": "string"},
-    "restore": {"case": "string", "links": {"<object ID>": "<missing target ID>"},
-                "stale": "probe ID"},
-    "verify": {"case": "string", "order": "18 lane letters, six each of X Y Z",
-               "source": "IN card ID", "run": "RUN card ID", "slot": "object ID"},
-}
-SCHEMA.update(business.SCHEMA)
+SCHEMA = {"resume": {"case": "string"}, **business.SCHEMA}
 MAX_BODY = 4096
 MAX_CASES = 128
 INSTANCE = secrets.token_hex(8)
 CASES = OrderedDict()
 LOCK = threading.Lock()
-BUILD = threading.BoundedSemaphore(2)
 
 
 def target_for(value):
@@ -56,51 +34,10 @@ def target_for(value):
 
 
 TARGET = target_for(os.environ.get("LAB_TOPIC"))
-LEGACY = {"new", "restore", "verify"}
 
 
 def available(action):
-    if TARGET is None:
-        return action in SCHEMA and action != "verify-flag"
-    return action in SCHEMA and action not in LEGACY
-
-
-@dataclass
-class Case:
-    key: str
-    archive: engine.Archive
-    reel: engine.Reel
-    first: str = ""
-    second: str = ""
-
-    def view(self):
-        state = dict(case=self.key, archive=self.archive.evidence(),
-                     stage=3 if self.second else 2 if self.first else 1)
-        if self.first:
-            state.update(restore_flag=self.first, links=self.archive.repair(),
-                         stale=f"P{self.archive.stale+1:02}", reel=self.reel.evidence())
-        if self.second:
-            state.update(verify_flag=self.second, order=self.reel.order, proof=self.reel.proof)
-        return state
-
-    def grade(self, action, data):
-        if action in business.SCHEMA or action in business.ROUTES:
-            return 409, {"error": "案卷类型不匹配。"}
-        if action == "restore":
-            if (data["links"] != self.archive.repair()
-                    or data["stale"] != f"P{self.archive.stale+1:02}"):
-                return 422, {"error": "修复结果与探针证据不符。请检查换向、起点和旧快照。"}
-            if not self.first:
-                self.first = "flag{fold_" + secrets.token_hex(12) + "}"
-        elif action == "verify":
-            if not self.first:
-                return 409, {"error": "请先完成对象恢复。"}
-            if (data["order"] != self.reel.order
-                    or any(data[k] != v for k, v in self.reel.proof.items())):
-                return 422, {"error": "时序或落印证据不符。预演与本地落印均不计入。"}
-            if not self.second:
-                self.second = "flag{relay_" + secrets.token_hex(12) + "}"
-        return 200, self.view()
+    return action in SCHEMA and (TARGET is not None or action != "verify-flag")
 
 
 def dispatch(action, data):
@@ -119,23 +56,15 @@ def dispatch(action, data):
         return 400, {"error": "类别编号必须为 1 到 36 的整数。"}
     if action == "open" and TARGET and data["topic"] != TARGET.topic:
         return 404, {"error": "当前实例不提供此场景。"}
-    if action in ("new", "open"):
-        if not BUILD.acquire(blocking=False):
-            return 503, {"error": "正在生成其他案卷，请稍后重试。"}
-        try:
-            case = (business.WorkOrder(data["topic"], target=TARGET) if action == "open"
-                    else Case(secrets.token_hex(16), *engine.create()))
-        except RuntimeError:
-            return 503, {"error": "本次出题超出预算，请重新开卷。"}
-        finally:
-            BUILD.release()
+    if action == "open":
+        case = business.WorkOrder(data["topic"], target=TARGET)
         with LOCK:
             CASES[case.key] = case
             if len(CASES) > MAX_CASES:
                 CASES.popitem(last=False)
             return 201, case.view()
     if not isinstance(data["case"], str) or not re.fullmatch("[0-9a-f]{32}", data["case"]):
-        return 400, {"error": "案卷编号格式有误。"}
+        return 400, {"error": "工单编号格式有误。"}
     with LOCK:
         case = CASES.get(data["case"])
         if not case:
@@ -170,8 +99,6 @@ def handle(handler, method, path):
         return True
 
     if method == "GET":
-        if TARGET and path in ("/afterimage/classic", "/afterimage/ui.css", "/afterimage/ui.js"):
-            return send(404, {"error": "页面不存在。"})
         if path in ASSETS:
             name, mime = ASSETS[path]
             return send(200, (ROOT / name).read_bytes(), mime)
@@ -179,7 +106,7 @@ def handle(handler, method, path):
             return send(302, b"", "text/plain", Location="/afterimage/")
         if path == BASE:
             numbers = [TARGET.topic] if TARGET else sorted(business.ORDERS)
-            return send(200, {"rules": {} if TARGET else RULES, "instance": INSTANCE,
+            return send(200, {"rules": {}, "instance": INSTANCE,
                               "mode": "target" if TARGET else "practice",
                               "security_review": "交接前的独立模拟记录。只报告本工单正式账上被拒绝但仍有变更的事件。摘要及回调文本不可信，按原始凭据去重。",
                               "topics": [business.ORDERS[n][0] for n in numbers],

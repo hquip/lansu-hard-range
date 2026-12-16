@@ -28,13 +28,8 @@ To run **only** the new cases locally, use `python -m afterimage` and open
 [the standalone desk](http://127.0.0.1:7801/afterimage/). Python 3.10+ is
 required for the new cases. No additional packages are needed.
 
-The earlier pair remains available at `/afterimage/classic` on the shared
-workbench. Legacy flags do not count toward the 36 business targets.
-
-* **11 / Object restoration** — recover a versioned graph using noisy probes,
-  shared object identity and one stale snapshot.
-* **12 / Simulated RCE evidence** — reconstruct three interleaved queues on
-  that graph. Identify which external marker actually left a receipt.
+Business target 11 covers recovery of pending warehouse orders after a migration.
+Target 12 covers duplicate print jobs and reconciliation of shipping labels.
 
 Afterimage uses inert markers. The Docker receipt worker computes a fixed SHA-256
 checksum on digest bytes. No command text, arguments or class names are accepted

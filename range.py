@@ -28,8 +28,7 @@ Ten intentionally planted, multi-hop vulnerability classes:
  10. Restricted-filter XSS context escape chained with a permissive, credential-
      reflecting CORS misconfiguration.
 
-Afterimage adds 36 stateful business scenarios at /afterimage/
-and preserves the earlier pair at /afterimage/classic.
+Afterimage adds 36 stateful business scenarios at /afterimage/.
 The graph and marker model cannot load classes or run host commands.
 
 All file reads, SSRF and entity resolution stay strictly local; nothing reaches
